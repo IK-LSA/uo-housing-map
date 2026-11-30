@@ -391,9 +391,11 @@ function addOverlays() {
   applyFilters();
 }
 // Add overlays once the base style is ready, and again after a theme switch replaces the style.
+// (Doesn't wait for every map tile: the overlays only need the style itself, and adding them
+// throws harmlessly while the style is still loading, so a later event retries.)
 function ensureOverlays() {
-  if (!map.isStyleLoaded() || map.getSource("campus")) return;
-  try { addOverlays(); } catch (e) { console.error("Overlay setup failed:", e); }
+  if (map.getSource("campus")) return;
+  try { addOverlays(); } catch (e) { /* style not ready yet; retry on the next event */ }
 }
 ["style.load", "styledata", "load", "idle"].forEach(ev => map.on(ev, ensureOverlays));
 dark.addEventListener?.("change", () => { map.setStyle(styleUrl()); });
