@@ -17,6 +17,8 @@
   --private: #b8860b;         /* private apartments from UO's index */
   --landmark: #6b5b95;        /* campus landmarks */
   --jewish: #0f7c86;          /* Jewish student life: Hillel, Chabad */
+  --play: #4f9a1f;            /* playgrounds */
+  --school: #c2397a;          /* child care, preschool & elementary schools */
   --route: #d1345b;           /* route line */
   --chip: #eef2ec;
   --ring: #ffffff;            /* outline around pole heads */
@@ -27,7 +29,7 @@
 }
 @media (prefers-color-scheme: dark) {
   :root { --bg: #121714; --panel: #1a211c; --fg: #e5ebe6; --muted: #9aa89f; --line: #2d3830;
-    --accent: #5fbf8c; --grad: #6aa8e6; --hall: #e08a6c; --private: #e0b445; --landmark: #a796d6; --jewish: #4cc3cc; --route: #ff6f91; --chip: #233027; --ring: #121714; color-scheme: dark; }
+    --accent: #5fbf8c; --grad: #6aa8e6; --hall: #e08a6c; --private: #e0b445; --landmark: #a796d6; --jewish: #4cc3cc; --play: #8fd14f; --school: #f07ab5; --route: #ff6f91; --chip: #233027; --ring: #121714; color-scheme: dark; }
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
@@ -82,6 +84,9 @@ h1 { font: 700 1.6rem/1.15 var(--font-display); margin: 0; text-wrap: balance; l
   background: var(--c); border: 2px solid var(--ring); border-radius: 50%; box-shadow: 0 2px 6px rgba(0,0,0,.35);
   animation: pop .7s cubic-bezier(.2,.8,.2,1.1) both; animation-delay: var(--delay, 0s); display: grid; place-items: center; color: #fff; font-size: calc(var(--s) * .55); line-height: 1; }
 .pole.square .head { border-radius: 3px; }
+.pole.diamond .head { border-radius: 2px; rotate: 45deg; }
+.pole.tri .head { border-radius: 50% 50% 3px 3px; }
+.dot.dia { border-radius: 1px; transform: rotate(45deg) scale(.85); }
 .pole.building .head { background: var(--ring); border: 2px dashed var(--c); }
 .pole.building .stem { background: repeating-linear-gradient(to top, var(--c) 0 5px, transparent 5px 9px); }
 /* Name label: hidden until you point at the pole (or select it) */
@@ -202,7 +207,7 @@ h1 { font: 700 1.6rem/1.15 var(--font-display); margin: 0; text-wrap: balance; l
     <p><strong>How to move the map.</strong> Drag to pan, scroll to zoom. Right-drag (or Ctrl + drag) to rotate and tilt. On a phone, twist with two fingers to rotate and drag two fingers up or down to tilt. Point at a line to see its name; click it for details.</p>
     <p><strong>Sources.</strong> UO housing: <a href="https://housing.uoregon.edu/halls" target="_blank" rel="noopener">housing.uoregon.edu</a> and <a href="https://apartments.uoregon.edu/" target="_blank" rel="noopener">apartments.uoregon.edu</a>. Private apartments come from the Dean of Students' <a href="https://dos.uoregon.edu/off-campus-housing" target="_blank" rel="noopener">Off-Campus Housing Index</a> (updated January 2025). UO lists them as a resource and does not endorse them. Rents are starting prices as listed there and may be out of date; confirm with each property.</p>
     <p>Search listings on UO's official <a href="https://offcampushousing.uoregon.edu/" target="_blank" rel="noopener">Off-Campus Housing site</a>. Walking times are estimates (straight-line distance × 1.3 at 80 m per minute). The campus outline is the University of Oregon boundary from OpenStreetMap. Route distances and times come from the free OpenStreetMap routing service at routing.openstreetmap.de and need an internet connection.</p>
-    <p>Oregon Hillel's address is from <a href="https://www.oregonhillel.org/" target="_blank" rel="noopener">oregonhillel.org</a>. Chabad's address is from the <a href="https://jewishportland.org/community-directory/chabad-of-eugene" target="_blank" rel="noopener">Jewish Portland community directory</a> because <a href="https://www.jewisheugene.org/contact" target="_blank" rel="noopener">jewisheugene.org</a> doesn't list one.</p>
+    <p>Oregon Hillel's address is from <a href="https://www.oregonhillel.org/" target="_blank" rel="noopener">oregonhillel.org</a>. Playground, child care and school locations are from OpenStreetMap; child care details are from <a href="https://moss.uoregon.edu/" target="_blank" rel="noopener">moss.uoregon.edu</a> and <a href="https://olum.uoregon.edu/" target="_blank" rel="noopener">olum.uoregon.edu</a>. Chabad's address is from the <a href="https://jewishportland.org/community-directory/chabad-of-eugene" target="_blank" rel="noopener">Jewish Portland community directory</a> because <a href="https://www.jewisheugene.org/contact" target="_blank" rel="noopener">jewisheugene.org</a> doesn't list one.</p>
     <p>Map data © OpenStreetMap contributors, map style © CARTO.</p>
   </div>
 </aside>
@@ -232,6 +237,8 @@ const CATS = {
   private:  { label: "Private apartments (UO index)", color: "--private", on: true, h: 60, s: 13 },
   hall:     { label: "UO residence halls", color: "--hall",         on: true, h: 45, s: 11 },
   jewish:   { label: "Jewish student life", color: "--jewish",       on: true, h: 70, s: 16 },
+  school:   { label: "Child care & elementary schools", color: "--school", on: true, h: 65, s: 15, diamond: true },
+  play:     { label: "Playgrounds", color: "--play",                  on: true, h: 50, s: 14, tri: true },
   landmark: { label: "Campus landmarks", color: "--landmark",      on: true, h: 38, s: 11, square: true },
 };
 
@@ -311,6 +318,40 @@ const PLACES = [
     facts: "Rabbi Berel 541-801-8653 · rabbi@jewisheugene.org · Instagram @uochabad",
     caution: "Address 1400 High St, Suite A comes from the Jewish Portland community directory. Chabad's own website lists no street address, so call or email to confirm before visiting.",
     url: "https://www.jewisheugene.org/" },
+
+  // Child care, preschool & elementary schools for little kids
+  { cat: "school", name: "Moss Street Children's Center (UO)", ll: [44.04146, -123.06570], meta: "UO child care · 3 months–5 years",
+    desc: "UO child care center at 1685 Moss St, a short walk from Graduate Village and Moon Court. Serves children from 3 months through pre-K (age 5). UO student families get enrollment priority; faculty and staff families when space allows.",
+    url: "https://moss.uoregon.edu/", linkLabel: "Center website" },
+  { cat: "school", name: "Vivian Olum Child Development Center (UO)", ll: [44.04165, -123.06830], meta: "UO child care · 8 weeks–pre-K",
+    desc: "UO child development center at 1650 Columbia St. Serves children from about 8 weeks through pre-K in seven classrooms. Open to UO-affiliated families, and to community families when space allows.",
+    url: "https://olum.uoregon.edu/", linkLabel: "Center website" },
+  { cat: "school", name: "Edison Elementary School", ll: [44.03508, -123.07230], meta: "Public elementary · Eugene 4J",
+    desc: "Public neighborhood elementary school in Eugene School District 4J, at 1328 E 22nd Ave. Has a playground on the school grounds.",
+    caution: "Which public school a child attends depends on the home address. Check the address with Eugene School District 4J.",
+    url: "https://www.4j.lane.edu/", linkLabel: "Eugene School District 4J" },
+  { cat: "school", name: "Camas Ridge Community Elementary", ll: [44.02492, -123.07640], meta: "Public elementary K–5 · Eugene 4J",
+    desc: "Public elementary school (kindergarten to grade 5) in Eugene School District 4J, at 1150 E 29th Ave. Phone (541) 790-8800.",
+    caution: "Sources disagree on this school's address, so confirm it with the school. Which public school a child attends depends on the home address.",
+    url: "https://www.4j.lane.edu/", linkLabel: "Eugene School District 4J" },
+  { cat: "school", name: "Yujin Gakuen Japanese Immersion Elementary", ll: [44.02732, -123.09570], meta: "Public immersion elementary · Eugene 4J",
+    desc: "Eugene School District 4J Japanese-immersion elementary school at 2855 Lincoln St. Immersion schools are open to families across the district through 4J's school-choice process.",
+    caution: "4J has been sharing and moving some school buildings, and one state listing gives this address for Camas Ridge, so confirm the current location with the district.",
+    url: "https://www.4j.lane.edu/", linkLabel: "Eugene School District 4J" },
+
+  // Playgrounds (locations from OpenStreetMap)
+  { cat: "play", name: "University Park playground", ll: [44.03405, -123.07590], meta: "City park · 2300 University St",
+    desc: "Neighborhood city park just south of campus with a playground, a covered picnic area and open lawn." },
+  { cat: "play", name: "Agate Playground", ll: [44.03940, -123.06930], meta: "Playground near UO family housing",
+    desc: "Small playground beside Agate Apartments, close to the UO graduate and family housing." },
+  { cat: "play", name: "Spencer View playground", ll: [44.03499, -123.08500], meta: "UO family housing",
+    desc: "Playground inside Spencer View Family Housing, which UO describes as having courtyards and playgrounds for residents' families." },
+  { cat: "play", name: "Amazon Park playground", ll: [44.02906, -123.08240], meta: "City park · by Hilyard Community Center",
+    desc: "Playground at the north end of Amazon Park, next to the Hilyard Community Center. The park has long paths and open fields." },
+  { cat: "play", name: "Washington Park playground", ll: [44.03750, -123.09880], meta: "City park · 2025 Washington St",
+    desc: "Neighborhood city park with a playground and tennis courts." },
+  { cat: "play", name: "RiverPlay Discovery Village", ll: [44.06130, -123.09670], meta: "Destination playground · riverfront",
+    desc: "Large themed playground in the downtown riverfront park on the south bank of the Willamette River. A good weekend trip; farther from campus." },
 
   // Landmarks
   { cat: "landmark", name: "Erb Memorial Union (EMU)", ll: [44.04469, -123.07395], desc: "Student union: food, services, meeting spaces." },
@@ -409,7 +450,7 @@ map.on("pitch", updateTilt);
 updateTilt();
 
 // ---------- selected place: shown in the panel, so nothing covers the map ----------
-const TAGS = { dept: "Your department", grad: "UO graduate & family housing", hall: "UO residence hall", private: "Private · listed in UO's index", jewish: "Jewish student life", landmark: "Campus landmark" };
+const TAGS = { school: "Child care & schools for little kids", play: "Playground", dept: "Your department", grad: "UO graduate & family housing", hall: "UO residence hall", private: "Private · listed in UO's index", jewish: "Jewish student life", landmark: "Campus landmark" };
 const detailEl = document.getElementById("detail");
 const panelEl = document.getElementById("panel");
 const wrapEl = document.getElementById("mapwrap");
@@ -424,7 +465,7 @@ function detailHtml(p) {
   if (p.caution) body += `<p class="warn" style="font-weight:500">${esc(p.caution)}</p>`;
   if (p.facts) body += `<p class="facts">${esc(p.facts)}</p>`;
   if (p.cat !== "dept") body += `<p class="facts">About ${w.min} min walk from Lawrence Hall in a straight line. Use the route buttons for the real path.</p>`;
-  const link = p.url ? `<a href="${p.url}" target="_blank" rel="noopener">${p.cat === "private" ? "Property website" : p.cat === "dept" ? "Department website" : p.cat === "jewish" ? "Website" : "UO page"} ↗</a>` : "";
+  const link = p.url ? `<a href="${p.url}" target="_blank" rel="noopener">${p.linkLabel ? p.linkLabel : p.cat === "private" ? "Property website" : p.cat === "dept" ? "Department website" : p.cat === "jewish" ? "Website" : "UO page"} ↗</a>` : "";
   return `<div class="dhead"><div><span class="ptag">${TAGS[p.cat]}</span><h2>${esc(p.name)}</h2></div>
     <button type="button" class="iconbtn" id="dclose" aria-label="Close details">✕</button></div>
     ${body}
@@ -457,7 +498,7 @@ map.on("click", closePlace);
 PLACES.forEach((p, i) => {
   const c = CATS[p.cat];
   const el = document.createElement("div");
-  el.className = "pole" + (c.square ? " square" : "") + (p.building ? " building" : "");
+  el.className = "pole" + (c.square ? " square" : "") + (c.diamond ? " diamond" : "") + (c.tri ? " tri" : "") + (p.building ? " building" : "");
   el.style.setProperty("--c", `var(${c.color})`);
   el.style.setProperty("--h", c.h + "px");
   el.style.setProperty("--s", c.s + "px");
@@ -498,7 +539,7 @@ const filtersEl = document.getElementById("filters");
 Object.entries(CATS).forEach(([k, c]) => {
   const n = PLACES.filter(p => p.cat === k).length;
   const lab = document.createElement("label");
-  lab.innerHTML = `<input type="checkbox" id="f-${k}" ${c.on ? "checked" : ""}><span class="dot${c.square ? " sq" : ""}" style="background:var(${c.color})"></span>${c.label} <span class="count" style="color:var(--muted)">${n}</span>`;
+  lab.innerHTML = `<input type="checkbox" id="f-${k}" ${c.on ? "checked" : ""}><span class="dot${c.square ? " sq" : c.diamond ? " dia" : ""}" style="background:var(${c.color})"></span>${c.label} <span class="count" style="color:var(--muted)">${n}</span>`;
   lab.querySelector("input").addEventListener("change", e => { c.on = e.target.checked; applyFilters(); renderList(); });
   filtersEl.appendChild(lab);
 });
@@ -530,9 +571,9 @@ function renderList() {
   list.innerHTML = "";
   items.forEach(p => {
     const w = walkMin(p.ll);
-    const meta = p.cat === "private" ? `Private · ${p.range}` : p.cat === "grad" ? `UO grad/family · from $${p.rent.toLocaleString()}` : p.cat === "hall" ? (p.building ? "UO hall · opens fall 2027" : "UO residence hall") : p.cat === "dept" ? "Lawrence Hall · start point" : p.cat === "jewish" ? "Jewish student life" : "Landmark";
+    const meta = p.meta ? p.meta : p.cat === "private" ? `Private · ${p.range}` : p.cat === "grad" ? `UO grad/family · from $${p.rent.toLocaleString()}` : p.cat === "hall" ? (p.building ? "UO hall · opens fall 2027" : "UO residence hall") : p.cat === "dept" ? "Lawrence Hall · start point" : p.cat === "jewish" ? "Jewish student life" : "Landmark";
     const li = document.createElement("li");
-    li.innerHTML = `<button type="button"><span class="dot${CATS[p.cat].square ? " sq" : ""}" style="background:var(${CATS[p.cat].color})"></span><span><span class="name">${esc(p.name)}</span><span class="meta">${esc(meta)}</span></span><span class="walk">${p.cat === "dept" ? "" : w.min + " min"}</span></button>`;
+    li.innerHTML = `<button type="button"><span class="dot${CATS[p.cat].square ? " sq" : CATS[p.cat].diamond ? " dia" : ""}" style="background:var(${CATS[p.cat].color})"></span><span><span class="name">${esc(p.name)}</span><span class="meta">${esc(meta)}</span></span><span class="walk">${p.cat === "dept" ? "" : w.min + " min"}</span></button>`;
     li.querySelector("button").addEventListener("click", () => flyToPlace(p));
     list.appendChild(li);
   });
