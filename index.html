@@ -1,0 +1,624 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>UO Housing Map, Eugene</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/4.7.1/maplibre-gl.min.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=Inter:wght@400;500;600&display=swap">
+<style>
+/* Layout: tilted 3D map fills the screen, a field-guide panel on the left (bottom sheet on phones). */
+:root {
+  --bg: #f3f5f1; --panel: #ffffff; --fg: #1d2620; --muted: #5d6b62; --line: #dde3dc;
+  --accent: #1f5c3f;          /* Douglas-fir green: Landscape Architecture + campus outline */
+  --grad: #2a6fb0;            /* UO graduate & family apartments */
+  --hall: #b0563a;            /* UO residence halls */
+  --private: #b8860b;         /* private apartments from UO's index */
+  --landmark: #6b5b95;        /* campus landmarks */
+  --jewish: #0f7c86;          /* Jewish student life: Hillel, Chabad */
+  --route: #d1345b;           /* route line */
+  --chip: #eef2ec;
+  --ring: #ffffff;            /* outline around pole heads */
+  --font-display: "Bricolage Grotesque", "Segoe UI", system-ui, sans-serif;
+  --font-body: "Inter", "Segoe UI", system-ui, sans-serif;
+  --tilt: 0.85;               /* updated from the map pitch: poles shrink as the map goes flat */
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #121714; --panel: #1a211c; --fg: #e5ebe6; --muted: #9aa89f; --line: #2d3830;
+    --accent: #5fbf8c; --grad: #6aa8e6; --hall: #e08a6c; --private: #e0b445; --landmark: #a796d6; --jewish: #4cc3cc; --route: #ff6f91; --chip: #233027; --ring: #121714; color-scheme: dark; }
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { background: var(--bg); color: var(--fg); font: 14px/1.5 var(--font-body); display: flex; }
+#panel { width: 380px; flex: none; height: 100%; overflow-y: auto; background: var(--panel); border-right: 1px solid var(--line);
+  padding: 20px 18px 24px max(18px, env(safe-area-inset-left, 0px)); display: flex; flex-direction: column; gap: 16px; }
+#mapwrap { flex: 1; height: 100%; min-width: 0; position: relative; }
+#map { position: absolute; inset: 0; }
+h1 { font: 700 1.6rem/1.15 var(--font-display); margin: 0; text-wrap: balance; letter-spacing: -0.01em; }
+.sub { color: var(--muted); margin: 4px 0 0; font-size: 13px; }
+.eyebrow { text-transform: uppercase; letter-spacing: 0.08em; font-size: 11px; font-weight: 600; color: var(--muted); margin: 0 0 6px; }
+.home { border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 8px; padding: 10px 12px; cursor: pointer; background: transparent; color: inherit; text-align: left; font: inherit; width: 100%; }
+.home strong { font-family: var(--font-display); font-size: 1.05rem; display: block; }
+.home span { color: var(--muted); font-size: 12.5px; }
+.filters { display: flex; flex-wrap: wrap; gap: 6px; }
+.filters label { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 999px; background: var(--chip); cursor: pointer; font-size: 12.5px; user-select: none; border: 1px solid transparent; }
+.filters input { margin: 0; accent-color: var(--accent); }
+.filters label:has(input:focus-visible) { border-color: var(--fg); }
+.dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; flex: none; }
+.dot.sq { border-radius: 2px; }
+.dot.outline { background: transparent !important; border: 2px solid var(--accent); border-radius: 2px; }
+.controls { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.controls select, .controls input[type=search] { font: inherit; font-size: 13px; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); color: var(--fg); }
+.controls input[type=search] { flex: 1; min-width: 140px; }
+#list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+#list li { border-top: 1px solid var(--line); }
+#list button { all: unset; box-sizing: border-box; width: 100%; display: grid; grid-template-columns: 12px 1fr auto; gap: 10px; align-items: baseline; padding: 9px 4px; cursor: pointer; }
+#list button:hover, #list button:focus-visible { background: var(--chip); }
+#list button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+#list .name { font-weight: 600; }
+#list .meta { color: var(--muted); font-size: 12px; display: block; font-weight: 400; }
+#list .walk { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 12px; white-space: nowrap; }
+.note { font-size: 12px; color: var(--muted); border-top: 1px solid var(--line); padding-top: 12px; }
+.note a, .popup a { color: var(--accent); }
+.count { font-variant-numeric: tabular-nums; }
+
+/* View buttons over the map */
+.viewbar { position: absolute; top: 10px; left: 10px; z-index: 2; display: flex; gap: 6px; flex-wrap: wrap; }
+.viewbar button { font: 600 12.5px var(--font-body); padding: 7px 11px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); color: var(--fg); cursor: pointer; box-shadow: 0 1px 3px rgba(0,0,0,.15); }
+.viewbar button:hover { background: var(--chip); }
+.viewbar button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.viewbar button[aria-pressed="true"] { background: var(--accent); color: var(--panel); border-color: var(--accent); }
+
+/* Poles: a line rising from the exact spot on the map, with a head on top */
+.pole { position: relative; width: 0; height: 0; cursor: pointer; }
+.pole .stem { position: absolute; left: -1.5px; bottom: 0; width: 3px; border-radius: 2px;
+  height: calc(var(--h) * var(--tilt)); background: linear-gradient(to top, color-mix(in srgb, var(--c) 35%, transparent), var(--c));
+  transform-origin: bottom; animation: rise .7s cubic-bezier(.2,.8,.2,1.1) both; animation-delay: var(--delay, 0s); }
+.pole .foot { position: absolute; left: -6px; bottom: -3px; width: 12px; height: 6px; border-radius: 50%; background: var(--c); opacity: .45; }
+.pole .head { position: absolute; left: 0; bottom: calc(var(--h) * var(--tilt)); width: var(--s); height: var(--s); margin-left: calc(var(--s) / -2); margin-bottom: calc(var(--s) / -2);
+  background: var(--c); border: 2px solid var(--ring); border-radius: 50%; box-shadow: 0 2px 6px rgba(0,0,0,.35);
+  animation: pop .7s cubic-bezier(.2,.8,.2,1.1) both; animation-delay: var(--delay, 0s); display: grid; place-items: center; color: #fff; font-size: calc(var(--s) * .55); line-height: 1; }
+.pole.square .head { border-radius: 3px; }
+.pole.building .head { background: var(--ring); border: 2px dashed var(--c); }
+.pole.building .stem { background: repeating-linear-gradient(to top, var(--c) 0 5px, transparent 5px 9px); }
+/* Name label: hidden until you point at the pole (or select it) */
+.pole .tag { position: absolute; left: calc(var(--s) / 2 + 6px); bottom: calc(var(--h) * var(--tilt) - 11px); white-space: nowrap; background: var(--panel); color: var(--fg);
+  border: 1px solid var(--line); border-left: 3px solid var(--c); border-radius: 4px; padding: 2px 7px; font: 600 12px var(--font-body); box-shadow: 0 1px 4px rgba(0,0,0,.2); pointer-events: none;
+  opacity: 0; transform: translateX(-4px); transition: opacity .15s, transform .15s; }
+.pole:hover .tag, .pole:focus-visible .tag, .pole.active .tag { opacity: 1; transform: none; }
+.pole:hover, .pole:focus-visible { z-index: 200000 !important; }
+/* A wider invisible strip around the thin line so it's easy to point at */
+.pole .stem::after { content: ""; position: absolute; inset: 0 -7px; }
+.pole:hover .head, .pole.active .head { transform: scale(1.25); }
+.pole:focus-visible { outline: none; }
+.pole:focus-visible .head { outline: 3px solid var(--fg); outline-offset: 2px; }
+.pole[hidden] { display: none; }
+@keyframes rise { from { transform: scaleY(0); } }
+@keyframes pop { from { transform: translateY(calc(var(--h) * var(--tilt))) scale(.3); opacity: 0; } }
+
+/* Selected place: details live in the panel, never on top of the map */
+#mapwrap.selecting .pole:not(.active):not(.route-end) { opacity: .45; }
+.pole.active .head { transform: scale(1.35); outline: 3px solid var(--fg); outline-offset: 2px; }
+.pole.route-end .head { outline: 3px solid var(--route); outline-offset: 2px; }
+#detail { border: 1px solid var(--line); border-top: 4px solid var(--c, var(--accent)); border-radius: 8px; padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; }
+#detail .dhead { display: flex; justify-content: space-between; align-items: start; gap: 8px; }
+#detail h2 { font: 700 1.15rem/1.2 var(--font-display); margin: 0; text-wrap: balance; }
+#detail .ptag { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--c); }
+#detail p { margin: 0; }
+#detail .facts { color: var(--muted); font-size: 12.5px; }
+#detail .warn { color: var(--hall); font-weight: 600; }
+#detail .actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.btn { font: 600 12.5px var(--font-body); padding: 6px 10px; border-radius: 6px; border: 1px solid var(--line); background: var(--chip); color: var(--fg); cursor: pointer; }
+.btn:hover { border-color: var(--muted); }
+.btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.btn.primary { background: var(--route); border-color: var(--route); color: #fff; }
+.iconbtn { all: unset; cursor: pointer; color: var(--muted); font-size: 18px; line-height: 1; padding: 2px 6px; border-radius: 4px; }
+.iconbtn:hover, .iconbtn:focus-visible { background: var(--chip); color: var(--fg); }
+#detail a { color: var(--accent); }
+
+/* Route tool */
+#route { display: flex; flex-direction: column; gap: 8px; border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; }
+#route .row { display: grid; grid-template-columns: 38px 1fr; gap: 8px; align-items: center; }
+#route label { font-size: 12px; font-weight: 600; color: var(--muted); }
+#route select { font: inherit; font-size: 13px; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); color: var(--fg); min-width: 0; width: 100%; }
+.modes { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.modes button { font: 600 12.5px var(--font-body); padding: 6px 10px; border: 0; background: var(--panel); color: var(--fg); cursor: pointer; }
+.modes button + button { border-left: 1px solid var(--line); }
+.modes button[aria-pressed="true"] { background: var(--fg); color: var(--panel); }
+.modes button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+#route .bar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+#rresult { font-variant-numeric: tabular-nums; }
+#rresult .big { font: 700 1.35rem/1.1 var(--font-display); color: var(--route); }
+#rresult .small { color: var(--muted); font-size: 12px; }
+#rresult.err { color: var(--hall); font-size: 12.5px; }
+
+@media (max-width: 760px) {
+  body { flex-direction: column-reverse; }
+  #mapwrap { flex: none; height: 58%; }
+  #panel { width: 100%; height: 42%; border-right: 0; border-top: 1px solid var(--line);
+    padding: 14px max(16px, env(safe-area-inset-right, 0px)) calc(16px + env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px)); }
+  h1 { font-size: 1.3rem; }
+  .viewbar { right: 56px; gap: 4px; }
+  .viewbar button { padding: 5px 8px; font-size: 11.5px; }
+  #rotL, #rotR { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { .pole .stem, .pole .head { animation: none; } }
+</style>
+</head>
+<body>
+<aside id="panel">
+  <header>
+    <h1>University of Oregon Housing Map</h1>
+    <p class="sub">Eugene, Oregon · walking times measured from Lawrence Hall, home of the Department of Landscape Architecture</p>
+  </header>
+
+  <section id="detail" hidden aria-live="polite"></section>
+
+  <section id="route" aria-label="Route between two places">
+    <p class="eyebrow" style="margin:0">Route distance &amp; time</p>
+    <div class="row"><label for="rfrom">From</label><select id="rfrom"></select></div>
+    <div class="row"><label for="rto">To</label><select id="rto"></select></div>
+    <div class="bar">
+      <div class="modes" role="group" aria-label="Travel mode">
+        <button type="button" data-mode="foot" aria-pressed="true">Walk</button>
+        <button type="button" data-mode="bike" aria-pressed="false">Bike</button>
+        <button type="button" data-mode="car" aria-pressed="false">Car</button>
+      </div>
+      <button type="button" class="btn" id="rswap" aria-label="Swap From and To">⇅ Swap</button>
+      <button type="button" class="btn" id="rclear">Clear</button>
+    </div>
+    <div id="rresult" class="small" style="color:var(--muted);font-size:12.5px">Pick two places, or use “Route from here” on any place.</div>
+  </section>
+
+  <button class="home" id="home" type="button">
+    <p class="eyebrow" style="margin:0 0 2px">Your department</p>
+    <strong>Lawrence Hall · Landscape Architecture</strong>
+    <span>College of Design, School of Architecture &amp; Environment · 1190 Franklin Blvd</span>
+  </button>
+
+  <section>
+    <p class="eyebrow">Show on map</p>
+    <div class="filters" id="filters"></div>
+  </section>
+
+  <section class="controls">
+    <input type="search" id="q" placeholder="Search by name" aria-label="Search places by name">
+    <select id="sort" aria-label="Sort list">
+      <option value="walk">Closest to Lawrence Hall</option>
+      <option value="rent">Lowest starting rent</option>
+      <option value="name">Name A–Z</option>
+    </select>
+  </section>
+
+  <section>
+    <p class="eyebrow"><span class="count" id="count"></span> places</p>
+    <ul id="list"></ul>
+  </section>
+
+  <div class="note">
+    <p><strong>How to move the map.</strong> Drag to pan, scroll to zoom. Right-drag (or Ctrl + drag) to rotate and tilt. On a phone, twist with two fingers to rotate and drag two fingers up or down to tilt. Point at a line to see its name; click it for details.</p>
+    <p><strong>Sources.</strong> UO housing: <a href="https://housing.uoregon.edu/halls" target="_blank" rel="noopener">housing.uoregon.edu</a> and <a href="https://apartments.uoregon.edu/" target="_blank" rel="noopener">apartments.uoregon.edu</a>. Private apartments come from the Dean of Students' <a href="https://dos.uoregon.edu/off-campus-housing" target="_blank" rel="noopener">Off-Campus Housing Index</a> (updated January 2025). UO lists them as a resource and does not endorse them. Rents are starting prices as listed there and may be out of date; confirm with each property.</p>
+    <p>Search listings on UO's official <a href="https://offcampushousing.uoregon.edu/" target="_blank" rel="noopener">Off-Campus Housing site</a>. Walking times are estimates (straight-line distance × 1.3 at 80 m per minute). The campus outline is the University of Oregon boundary from OpenStreetMap. Route distances and times come from the free OpenStreetMap routing service at routing.openstreetmap.de and need an internet connection.</p>
+    <p>Oregon Hillel's address is from <a href="https://www.oregonhillel.org/" target="_blank" rel="noopener">oregonhillel.org</a>. Chabad's address is from the <a href="https://jewishportland.org/community-directory/chabad-of-eugene" target="_blank" rel="noopener">Jewish Portland community directory</a> because <a href="https://www.jewisheugene.org/contact" target="_blank" rel="noopener">jewisheugene.org</a> doesn't list one.</p>
+    <p>Map data © OpenStreetMap contributors, map style © CARTO.</p>
+  </div>
+</aside>
+
+<div id="mapwrap">
+  <div class="viewbar">
+    <button type="button" id="v3d" aria-pressed="true">3D view</button>
+    <button type="button" id="vflat" aria-pressed="false">Flat view</button>
+    <button type="button" id="rotL" aria-label="Rotate left">↺ Rotate</button>
+    <button type="button" id="rotR" aria-label="Rotate right">Rotate ↻</button>
+    <button type="button" id="vcampus">Whole campus</button>
+  </div>
+  <div id="map" role="application" aria-label="Tilted 3D map of Eugene showing the UO campus outline and housing"></div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/4.7.1/maplibre-gl.min.js"></script>
+<script>
+const LAWRENCE = [44.04696, -123.07455];
+
+// University of Oregon boundary (OpenStreetMap relation, simplified). Main campus + riverfront parcels.
+const CAMPUS = {"type":"MultiPolygon","coordinates":[[[[-123.08486,44.04873],[-123.08375,44.04849],[-123.08372,44.04928],[-123.08424,44.04932],[-123.08424,44.04939],[-123.08465,44.04937],[-123.08469,44.049],[-123.08486,44.049],[-123.08486,44.04873]]],[[[-123.08354,44.04732],[-123.08312,44.04732],[-123.08312,44.04721],[-123.0828,44.04721],[-123.0828,44.0473],[-123.08261,44.0473],[-123.08261,44.04757],[-123.08353,44.04762],[-123.08354,44.04732]]],[[[-123.08011,44.04011],[-123.0773,44.0401],[-123.0773,44.04293],[-123.07482,44.04293],[-123.07483,44.0401],[-123.07063,44.04008],[-123.07063,44.03954],[-123.07046,44.03954],[-123.07046,44.03963],[-123.06953,44.03962],[-123.06954,44.03923],[-123.06909,44.03923],[-123.06909,44.03931],[-123.06886,44.03931],[-123.06887,44.04118],[-123.06567,44.04117],[-123.06567,44.04191],[-123.06626,44.04192],[-123.06626,44.04207],[-123.06566,44.04207],[-123.06565,44.0432],[-123.0658,44.0432],[-123.0658,44.04284],[-123.06628,44.04284],[-123.06628,44.04377],[-123.06499,44.04376],[-123.06499,44.0452],[-123.06508,44.04533],[-123.06662,44.0456],[-123.07006,44.04637],[-123.06995,44.04728],[-123.06965,44.04727],[-123.0684,44.0476],[-123.06657,44.04766],[-123.06555,44.04751],[-123.06513,44.04848],[-123.06687,44.04902],[-123.0695,44.04942],[-123.07554,44.0494],[-123.07773,44.04954],[-123.07772,44.04926],[-123.07761,44.0491],[-123.07606,44.04846],[-123.07369,44.04808],[-123.07369,44.04794],[-123.07397,44.0478],[-123.07408,44.04765],[-123.07526,44.04788],[-123.07572,44.04804],[-123.07575,44.04814],[-123.0762,44.04824],[-123.07685,44.04864],[-123.07706,44.04837],[-123.07681,44.04826],[-123.07701,44.048],[-123.07854,44.04878],[-123.07853,44.04296],[-123.0788,44.04296],[-123.0788,44.04289],[-123.07967,44.04289],[-123.07967,44.04323],[-123.08009,44.04323],[-123.08011,44.04011]]],[[[-123.08008,44.04451],[-123.07883,44.04449],[-123.07883,44.04495],[-123.08008,44.04495],[-123.08008,44.04451]]],[[[-123.07918,44.04608],[-123.07878,44.04608],[-123.07878,44.04631],[-123.07901,44.04631],[-123.07901,44.04653],[-123.07918,44.04652],[-123.07918,44.04608]]],[[[-123.07507,44.05971],[-123.075,44.05924],[-123.07456,44.05854],[-123.07456,44.05789],[-123.07421,44.05758],[-123.06825,44.05626],[-123.06794,44.05614],[-123.06707,44.05549],[-123.06639,44.05523],[-123.06468,44.05525],[-123.06167,44.05648],[-123.06274,44.05903],[-123.06323,44.05958],[-123.06405,44.05992],[-123.06516,44.06002],[-123.07507,44.05971]]],[[[-123.06307,44.04484],[-123.06306,44.04338],[-123.0608,44.04337],[-123.0608,44.0437],[-123.06102,44.0437],[-123.061,44.04423],[-123.06088,44.0444],[-123.06093,44.04451],[-123.06294,44.04493],[-123.06307,44.04484]]],[[[-123.0622,44.04551],[-123.06154,44.0453],[-123.06143,44.04552],[-123.06199,44.04577],[-123.0622,44.04551]]]]};
+
+// Pole height (px at full tilt) and head size per category: the department stands tallest.
+const CATS = {
+  dept:     { label: "Landscape Architecture", color: "--accent",   on: true, h: 120, s: 30 },
+  grad:     { label: "UO grad & family apartments", color: "--grad", on: true, h: 85, s: 18 },
+  private:  { label: "Private apartments (UO index)", color: "--private", on: true, h: 60, s: 13 },
+  hall:     { label: "UO residence halls", color: "--hall",         on: true, h: 45, s: 11 },
+  jewish:   { label: "Jewish student life", color: "--jewish",       on: true, h: 70, s: 16 },
+  landmark: { label: "Campus landmarks", color: "--landmark",      on: true, h: 38, s: 11, square: true },
+};
+
+const APTS = "https://apartments.uoregon.edu/";
+const H = "https://housing.uoregon.edu/";
+
+const PLACES = [
+  // Department
+  { cat: "dept", name: "Lawrence Hall – Department of Landscape Architecture", ll: LAWRENCE,
+    desc: "College of Design, School of Architecture & Environment. Address: 1190 Franklin Blvd, Room 124, Eugene, OR 97403. School office listed as Lawrence Hall 210.",
+    facts: "Phone 541-346-3656 · archinfo@uoregon.edu", url: "https://archenvironment.uoregon.edu/landarch" },
+
+  // UO graduate & family apartments (University Apartments and Family Housing)
+  { cat: "grad", name: "Graduate Village", ll: [44.04408, -123.06525], rent: 840,
+    desc: "Graduate students get priority. On campus next to Matthew Knight Arena. In-unit kitchen and bath, community laundry, bike storage, courtyard.",
+    facts: "From $840/month · parking by permit", url: APTS + "graduatevillage" },
+  { cat: "grad", name: "Moon Court Apartments", ll: [44.04062, -123.06547], rent: 1054,
+    desc: "Three one- and two-story buildings with six townhouse and flat-style units. On-site laundry, close to campus.",
+    facts: "2 bedroom from $1,054/month", url: APTS + "mooncourt" },
+  { cat: "grad", name: "Agate Apartments", ll: [44.03986, -123.07047], rent: 896,
+    desc: "Patio or balcony, community laundry, courtyard. Aquarium fish allowed.",
+    facts: "From $896/month · limited permit parking", url: APTS + "agate" },
+  { cat: "grad", name: "East Campus Houses (general area)", ll: [44.0418, -123.0628], rent: 886, area: 260,
+    desc: "A limited number of 1–5 bedroom houses on quiet residential streets just east of campus. UO does not publish the addresses, so the dashed circle shows the general area only. Expect long waitlists, especially for one-bedrooms.",
+    facts: "1 BR from $886 · 2 BR $963 · 3 BR $1,041 · 4 BR $1,061 · 5 BR $1,237", url: APTS + "eastcampus" },
+  { cat: "grad", name: "Spencer View Family Housing", ll: [44.03489, -123.08498], rent: 939,
+    desc: "Family-oriented community with courtyards, playgrounds, community gardens and on-site child care. Sewer, water and garbage included. Also home to the University Apartments office (2250 Patterson St).",
+    facts: "From $939/month · office 541-346-5263 · apartments@uoregon.edu", url: APTS + "spencerview" },
+
+  // UO residence halls (mostly undergraduate)
+  { cat: "hall", name: "Cedar Hall", ll: [44.04423, -123.06979], desc: "1410 Agate Street. Has the halls' service and package center.", facts: "Service center 541-346-5266", url: H + "cedar" },
+  { cat: "hall", name: "Carson Hall", ll: [44.04509, -123.07167], desc: "1450 E 13th Ave.", url: H + "carson" },
+  { cat: "hall", name: "Earl Hall", ll: [44.04384, -123.07255], desc: "On E 15th Ave.", url: H + "earl" },
+  { cat: "hall", name: "Yasui Hall", ll: [44.04406, -123.07111], desc: "On E 15th Ave.", url: H + "yasui" },
+  { cat: "hall", name: "Living Learning Center", ll: [44.04395, -123.07185], desc: "North and South buildings, 1220 and 1455 E 15th Ave.", url: H + "living%20learning" },
+  { cat: "hall", name: "Unthank Hall", ll: [44.04379, -123.06892], desc: "1451 Agate Street.", url: H + "unthank" },
+  { cat: "hall", name: "Justice Bean Hall", ll: [44.04387, -123.06747], desc: "1695 E 15th Ave. Also the University Housing office (1416 Columbia St).", facts: "Housing office 541-346-4277", url: H + "bean" },
+  { cat: "hall", name: "Global Scholars Hall", ll: [44.04272, -123.06706], desc: "1710 E 15th Ave.", url: H + "global%20scholars" },
+  { cat: "hall", name: "Kalapuya Ilihi Hall", ll: [44.04145, -123.06725], desc: "1751 E 17th Ave.", url: H + "kalapuya%20ilihi" },
+  { cat: "hall", name: "Maple Hall (under construction)", ll: [44.04080, -123.06650], building: true,
+    desc: "1752 E 17th Ave, between Moss and Columbia. Seven stories, 870 beds. UO says it opens to residents in fall 2027.", url: H + "maple" },
+
+  // Private apartments listed in UO's Off-Campus Housing Index (rent = low end of listed range)
+  { cat: "private", name: "13th & Olive", ll: [44.04633, -123.09297], rent: 645, range: "$645–$805", url: "https://13andolive.com/" },
+  { cat: "private", name: "2125 Franklin", ll: [44.04572, -123.06007], rent: 719, range: "$719–$1,009", url: "https://www.americancampus.com/student-apartments/or/eugene/2125-franklin" },
+  { cat: "private", name: "959 Franklin", ll: [44.04877, -123.07760], rent: 1209, range: "$1,209–$1,249", url: "https://www.americancampus.com/student-apartments/or/eugene/959-franklin" },
+  { cat: "private", name: "Capri", ll: [44.04256, -123.08113], rent: 730, range: "$730–$1,530", url: "https://caprieugene.com/" },
+  { cat: "private", name: "Chapter at Eugene", ll: [44.04530, -123.08100], rent: 1239, range: "$1,239–$1,749", url: "https://www.chapterateugene.com/" },
+  { cat: "private", name: "Chase Village", ll: [44.05701, -123.05859], rent: 1400, range: "$1,400–$2,100", url: "https://www.chasevillage.com/" },
+  { cat: "private", name: "Crosswood", ll: [44.04716, -123.06562], rent: 1429, range: "$1,429–$2,700", url: "https://www.crosswoodeugene.com/" },
+  { cat: "private", name: "Ducks Village", ll: [44.06091, -123.06045], rent: 749, range: "$749–$1,589", url: "https://www.ducksvillage.com/" },
+  { cat: "private", name: "Eugene Manor", ll: [44.04865, -123.08536], rent: 1050, range: "$1,050–$1,350", url: "https://www.eugenemanor.com/" },
+  { cat: "private", name: "High Street Terrace", ll: [44.04854, -123.08775], rent: 1299, range: "$1,299–$2,799", url: "https://www.highstreetapts.com/" },
+  { cat: "private", name: "K14 Campus Flats", ll: [44.04403, -123.07894], rent: 985, range: "$985–$1,250", url: "https://livek14.com/" },
+  { cat: "private", name: "Orchard Crossing", ll: [44.04365, -123.06362], rent: 1325, range: "$1,325–$1,599", url: "https://www.orchardcrossingeugene.com/" },
+  { cat: "private", name: "Pairadice", ll: [44.04302, -123.08304], rent: 1195, range: "$1,195–$1,595", url: "https://pairadiceapartments.com/" },
+  { cat: "private", name: "Patterson Social", ll: [44.04521, -123.08327], rent: 1200, range: "$1,200–$1,999", url: "https://livepattersonsocial.com/" },
+  { cat: "private", name: "Patterson Tower", ll: [44.04815, -123.08400], rent: 1325, range: "$1,325–$1,869", url: "https://www.livepattersontower.com/" },
+  { cat: "private", name: "Skybox & Courtside", ll: [44.04420, -123.06400], rent: 929, range: "$929–$1,549", url: "https://yugo.com/en-us/global/united-states-of-america/eugene-or" },
+  { cat: "private", name: "Stadium Park", ll: [44.06053, -123.05672], rent: 599, range: "$599–$1,649", url: "https://www.stadiumparkapts.com/" },
+  { cat: "private", name: "The 515", ll: [44.05023, -123.08426], rent: 794, range: "$794–$1,989", url: "https://www.americancampus.com/student-apartments/or/eugene/the-515" },
+  { cat: "private", name: "The Campus Lofts", ll: [44.04401, -123.08186], rent: 1995, range: "$1,995–$3,537", url: "https://thecampuslofts.com/" },
+  { cat: "private", name: "The Collegian", ll: [44.03985, -123.08067], rent: 1590, range: "$1,590–$2,545", extra: "Includes meal plan and utilities.", url: "https://www.thecollegian.com/" },
+  { cat: "private", name: "The Flats at Chase", ll: [44.05765, -123.06090], rent: 929, range: "$929–$1,749", url: "https://www.theflatsatchase.com/" },
+  { cat: "private", name: "The Rive", ll: [44.04957, -123.08161], rent: 870, range: "$870–$1,525", url: "https://www.theriveeugene.com/" },
+  { cat: "private", name: "The Soto", ll: [44.04701, -123.08409], rent: 1115, range: "$1,115–$1,910", url: "https://livethesoto.com/" },
+  { cat: "private", name: "The Westgate", ll: [44.04505, -123.08150], rent: 1000, range: "$1,000–$2,850", url: "https://www.ptlamgmt.com/eugene/the-westgate/conventional/" },
+  { cat: "private", name: "Titan Court", ll: [44.04914, -123.09557], rent: 615, range: "$615–$1,085", url: "https://titancourt.com/" },
+  { cat: "private", name: "University House Arena District", ll: [44.04297, -123.06204], rent: 790, range: "$790–$1,169", url: "https://www.arenadistrictapts.com/" },
+
+  // Jewish student life
+  { cat: "jewish", name: "Oregon Hillel", ll: [44.04816, -123.08176],
+    desc: "Hillel house for Jewish students at UO and OSU. 1059 Hilyard St, Eugene, OR 97401.",
+    facts: "Phone (541) 343-8920", url: "https://www.oregonhillel.org/" },
+  { cat: "jewish", name: "Chabad House (Chabad of Eugene)", ll: [44.04425, -123.08859],
+    desc: "Chabad Jewish Center of Eugene, a home for Jewish students on campus and the wider community. Rabbi Berel and Rivky Gurevitch.",
+    facts: "Rabbi Berel 541-801-8653 · rabbi@jewisheugene.org · Instagram @uochabad",
+    caution: "Address 1400 High St, Suite A comes from the Jewish Portland community directory. Chabad's own website lists no street address, so call or email to confirm before visiting.",
+    url: "https://www.jewisheugene.org/" },
+
+  // Landmarks
+  { cat: "landmark", name: "Erb Memorial Union (EMU)", ll: [44.04469, -123.07395], desc: "Student union: food, services, meeting spaces." },
+  { cat: "landmark", name: "Knight Library", ll: [44.04310, -123.07778], desc: "Main campus library, 1501 Kincaid St." },
+  { cat: "landmark", name: "Jordan Schnitzer Museum of Art", ll: [44.04426, -123.07683], desc: "1430 Johnson Lane." },
+  { cat: "landmark", name: "Matthew Knight Arena", ll: [44.04483, -123.06637], desc: "Basketball arena on Franklin Blvd." },
+  { cat: "landmark", name: "Hayward Field", ll: [44.04222, -123.07080], desc: "Track and field stadium on E 15th Ave." },
+];
+
+// ---------- helpers ----------
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const lngLat = ll => [ll[1], ll[0]];
+function walkMin(ll) {
+  const R = 6371000, toR = d => d * Math.PI / 180;
+  const dLat = toR(ll[0] - LAWRENCE[0]), dLon = toR(ll[1] - LAWRENCE[1]);
+  const a = Math.sin(dLat/2)**2 + Math.cos(toR(LAWRENCE[0])) * Math.cos(toR(ll[0])) * Math.sin(dLon/2)**2;
+  const m = 2 * R * Math.asin(Math.sqrt(a)) * 1.3;
+  return { m, min: Math.max(1, Math.round(m / 80)) };
+}
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+function circlePoly(ll, r, n = 48) {
+  const pts = [];
+  for (let i = 0; i <= n; i++) {
+    const t = (i / n) * 2 * Math.PI;
+    pts.push([ll[1] + (r * Math.cos(t)) / (111320 * Math.cos(ll[0] * Math.PI / 180)), ll[0] + (r * Math.sin(t)) / 110540]);
+  }
+  return { type: "Feature", geometry: { type: "Polygon", coordinates: [pts] } };
+}
+
+// ---------- map ----------
+const dark = matchMedia("(prefers-color-scheme: dark)");
+const styleUrl = () => `https://basemaps.cartocdn.com/gl/${dark.matches ? "dark-matter" : "voyager"}-gl-style/style.json`;
+const VIEW3D = { pitch: 58, bearing: -28 };
+const map = new maplibregl.Map({
+  container: "map", style: styleUrl(),
+  center: [-123.0725, 44.0448], zoom: 15.3, ...VIEW3D, maxPitch: 70,
+  attributionControl: { compact: true }
+});
+map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), "top-right");
+
+// Campus outline, East Campus area, and 3D buildings: re-added whenever the base style loads.
+function addOverlays() {
+  const accent = css("--accent"), grad = css("--grad");
+  map.addSource("campus", { type: "geojson", data: { type: "Feature", geometry: CAMPUS } });
+  map.addLayer({ id: "campus-fill", type: "fill", source: "campus", paint: { "fill-color": accent, "fill-opacity": 0.12 } });
+  map.addLayer({ id: "campus-glow", type: "line", source: "campus", paint: { "line-color": accent, "line-width": 9, "line-opacity": 0.18, "line-blur": 3 } });
+  map.addLayer({ id: "campus-line", type: "line", source: "campus", layout: { "line-join": "round" }, paint: { "line-color": accent, "line-width": 3 } });
+
+  const ec = PLACES.find(p => p.area);
+  map.addSource("eastcampus", { type: "geojson", data: circlePoly(ec.ll, ec.area) });
+  map.addLayer({ id: "ec-fill", type: "fill", source: "eastcampus", paint: { "fill-color": grad, "fill-opacity": 0.1 } });
+  map.addLayer({ id: "ec-line", type: "line", source: "eastcampus", paint: { "line-color": grad, "line-width": 2, "line-dasharray": [2, 2] } });
+
+  // Raise the basemap's building footprints so the city reads in 3D.
+  const style = map.getStyle();
+  const bld = style.layers.find(l => /^buildings?$/.test(l["source-layer"] || ""));
+  if (bld) {
+    try {
+      // The flat footprints would show through the extrusions, so hide them.
+      style.layers.filter(l => l["source-layer"] === bld["source-layer"] && l.type === "fill")
+        .forEach(l => map.setLayoutProperty(l.id, "visibility", "none"));
+      map.addLayer({
+        id: "buildings-3d", type: "fill-extrusion", source: bld.source, "source-layer": bld["source-layer"], minzoom: 13,
+        paint: {
+          "fill-extrusion-color": dark.matches ? "#2a332d" : "#e4dcd0",
+          "fill-extrusion-height": ["coalesce", ["get", "height"], ["get", "render_height"], 8],
+          "fill-extrusion-base": ["coalesce", ["get", "min_height"], ["get", "render_min_height"], 0],
+          "fill-extrusion-opacity": 0.75
+        }
+      }, "campus-line");
+    } catch (e) { /* basemap without building data: keep the flat footprints */ }
+  }
+
+  map.addSource("route", { type: "geojson", data: routeGeo || { type: "FeatureCollection", features: [] } });
+  map.addLayer({ id: "route-casing", type: "line", source: "route", layout: { "line-join": "round", "line-cap": "round" }, paint: { "line-color": css("--panel"), "line-width": 9 } });
+  map.addLayer({ id: "route-line", type: "line", source: "route", layout: { "line-join": "round", "line-cap": "round" }, paint: { "line-color": css("--route"), "line-width": 5 } });
+  applyFilters();
+}
+// Add overlays once the base style is ready, and again after a theme switch replaces the style.
+function ensureOverlays() {
+  if (!map.isStyleLoaded() || map.getSource("campus")) return;
+  try { addOverlays(); } catch (e) { console.error("Overlay setup failed:", e); }
+}
+["style.load", "styledata", "load", "idle"].forEach(ev => map.on(ev, ensureOverlays));
+dark.addEventListener?.("change", () => { map.setStyle(styleUrl()); });
+
+// ---------- poles ----------
+function updateTilt() {
+  const t = Math.sin(map.getPitch() * Math.PI / 180);
+  document.documentElement.style.setProperty("--tilt", Math.max(0.12, t).toFixed(3));
+}
+map.on("pitch", updateTilt);
+updateTilt();
+
+// ---------- selected place: shown in the panel, so nothing covers the map ----------
+const TAGS = { dept: "Your department", grad: "UO graduate & family housing", hall: "UO residence hall", private: "Private · listed in UO's index", jewish: "Jewish student life", landmark: "Campus landmark" };
+const detailEl = document.getElementById("detail");
+const panelEl = document.getElementById("panel");
+const wrapEl = document.getElementById("mapwrap");
+let selected = null;
+
+function detailHtml(p) {
+  const w = walkMin(p.ll);
+  let body = "";
+  if (p.desc) body += `<p>${esc(p.desc)}</p>`;
+  if (p.cat === "private") body += `<p>Listed rent range: <strong>${esc(p.range)}</strong>${p.extra ? " · " + esc(p.extra) : ""}</p><p class="facts">Private property; UO lists it but does not endorse it. Prices from the January 2025 index; check current rates.</p>`;
+  if (p.building) body += `<p class="warn">Not open yet.</p>`;
+  if (p.caution) body += `<p class="warn" style="font-weight:500">${esc(p.caution)}</p>`;
+  if (p.facts) body += `<p class="facts">${esc(p.facts)}</p>`;
+  if (p.cat !== "dept") body += `<p class="facts">About ${w.min} min walk from Lawrence Hall in a straight line. Use the route buttons for the real path.</p>`;
+  const link = p.url ? `<a href="${p.url}" target="_blank" rel="noopener">${p.cat === "private" ? "Property website" : p.cat === "dept" ? "Department website" : p.cat === "jewish" ? "Website" : "UO page"} ↗</a>` : "";
+  return `<div class="dhead"><div><span class="ptag">${TAGS[p.cat]}</span><h2>${esc(p.name)}</h2></div>
+    <button type="button" class="iconbtn" id="dclose" aria-label="Close details">✕</button></div>
+    ${body}
+    <div class="actions">
+      <button type="button" class="btn" id="dfrom">Route from here</button>
+      <button type="button" class="btn" id="dto">Route to here</button>
+    </div>${link ? `<p>${link}</p>` : ""}`;
+}
+function openPlace(p) {
+  selected = p;
+  document.querySelectorAll(".pole.active").forEach(el => el.classList.remove("active"));
+  p.el.classList.add("active");
+  wrapEl.classList.add("selecting");
+  detailEl.style.setProperty("--c", `var(${CATS[p.cat].color})`);
+  detailEl.innerHTML = detailHtml(p);
+  detailEl.hidden = false;
+  document.getElementById("dclose").onclick = closePlace;
+  document.getElementById("dfrom").onclick = () => setRouteEnd("from", p);
+  document.getElementById("dto").onclick = () => setRouteEnd("to", p);
+  panelEl.scrollTo({ top: 0, behavior: reduceMotion ? "auto" : "smooth" });
+}
+function closePlace() {
+  selected = null;
+  detailEl.hidden = true;
+  wrapEl.classList.remove("selecting");
+  document.querySelectorAll(".pole.active").forEach(el => el.classList.remove("active"));
+}
+map.on("click", closePlace);
+
+PLACES.forEach((p, i) => {
+  const c = CATS[p.cat];
+  const el = document.createElement("div");
+  el.className = "pole" + (c.square ? " square" : "") + (p.building ? " building" : "");
+  el.style.setProperty("--c", `var(${c.color})`);
+  el.style.setProperty("--h", c.h + "px");
+  el.style.setProperty("--s", c.s + "px");
+  el.style.setProperty("--delay", reduceMotion ? "0s" : (0.15 + i * 0.025).toFixed(2) + "s");
+  el.tabIndex = 0;
+  el.setAttribute("role", "button");
+  el.setAttribute("aria-label", p.name);
+  el.innerHTML = `<div class="foot"></div><div class="stem"></div><div class="head">${p.cat === "dept" ? "★" : ""}</div>` +
+    `<div class="tag">${esc(p.cat === "dept" ? "Landscape Architecture · Lawrence Hall" : p.name)}</div>`;
+  el.addEventListener("click", e => { e.stopPropagation(); openPlace(p); centerOn(p); });
+  el.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openPlace(p); } });
+  p.el = el;
+  p.marker = new maplibregl.Marker({ element: el, anchor: "center" }).setLngLat(lngLat(p.ll)).addTo(map);
+});
+
+// Draw nearer poles in front of farther ones (by screen depth).
+function depthSort() {
+  PLACES.forEach(p => {
+    const y = map.project(lngLat(p.ll)).y;
+    p.el.style.zIndex = p.cat === "dept" ? 100000 : Math.round(y);
+  });
+}
+map.on("render", depthSort);
+
+// ---------- view buttons ----------
+const b3d = document.getElementById("v3d"), bflat = document.getElementById("vflat");
+const dur = ms => reduceMotion ? 0 : ms;
+function markView() { const flat = map.getPitch() < 5; b3d.setAttribute("aria-pressed", !flat); bflat.setAttribute("aria-pressed", flat); }
+map.on("pitchend", markView);
+b3d.onclick = () => map.easeTo({ ...VIEW3D, duration: dur(900) });
+bflat.onclick = () => map.easeTo({ pitch: 0, bearing: 0, duration: dur(900) });
+document.getElementById("rotL").onclick = () => map.easeTo({ bearing: map.getBearing() - 45, duration: dur(600) });
+document.getElementById("rotR").onclick = () => map.easeTo({ bearing: map.getBearing() + 45, duration: dur(600) });
+document.getElementById("vcampus").onclick = () => map.fitBounds([[-123.0855, 44.0390], [-123.0600, 44.0500]], { padding: 50, pitch: map.getPitch(), bearing: map.getBearing(), duration: dur(900) });
+
+// ---------- panel ----------
+const filtersEl = document.getElementById("filters");
+Object.entries(CATS).forEach(([k, c]) => {
+  const n = PLACES.filter(p => p.cat === k).length;
+  const lab = document.createElement("label");
+  lab.innerHTML = `<input type="checkbox" id="f-${k}" ${c.on ? "checked" : ""}><span class="dot${c.square ? " sq" : ""}" style="background:var(${c.color})"></span>${c.label} <span class="count" style="color:var(--muted)">${n}</span>`;
+  lab.querySelector("input").addEventListener("change", e => { c.on = e.target.checked; applyFilters(); renderList(); });
+  filtersEl.appendChild(lab);
+});
+const campusLab = document.createElement("label");
+campusLab.innerHTML = `<input type="checkbox" id="f-campus" checked><span class="dot outline"></span>Campus outline`;
+campusLab.querySelector("input").addEventListener("change", applyFilters);
+filtersEl.appendChild(campusLab);
+
+function applyFilters() {
+  PLACES.forEach(p => { if (p.el) p.el.hidden = !CATS[p.cat].on; });
+  const vis = (id, on) => map.getLayer(id) && map.setLayoutProperty(id, "visibility", on ? "visible" : "none");
+  const campusOn = document.getElementById("f-campus")?.checked ?? true;
+  ["campus-fill", "campus-glow", "campus-line"].forEach(id => vis(id, campusOn));
+  ["ec-fill", "ec-line"].forEach(id => vis(id, CATS.grad.on));
+  if (selected && !CATS[selected.cat].on) closePlace();
+}
+
+function renderList() {
+  const q = document.getElementById("q").value.trim().toLowerCase();
+  const sort = document.getElementById("sort").value;
+  const items = PLACES.filter(p => CATS[p.cat].on && (!q || p.name.toLowerCase().includes(q)));
+  items.sort((a, b) => {
+    if (a.cat === "dept") return -1; if (b.cat === "dept") return 1;
+    if (sort === "name") return a.name.localeCompare(b.name);
+    if (sort === "rent") return (a.rent ?? 1e9) - (b.rent ?? 1e9) || walkMin(a.ll).m - walkMin(b.ll).m;
+    return walkMin(a.ll).m - walkMin(b.ll).m;
+  });
+  const list = document.getElementById("list");
+  list.innerHTML = "";
+  items.forEach(p => {
+    const w = walkMin(p.ll);
+    const meta = p.cat === "private" ? `Private · ${p.range}` : p.cat === "grad" ? `UO grad/family · from $${p.rent.toLocaleString()}` : p.cat === "hall" ? (p.building ? "UO hall · opens fall 2027" : "UO residence hall") : p.cat === "dept" ? "Lawrence Hall · start point" : p.cat === "jewish" ? "Jewish student life" : "Landmark";
+    const li = document.createElement("li");
+    li.innerHTML = `<button type="button"><span class="dot${CATS[p.cat].square ? " sq" : ""}" style="background:var(${CATS[p.cat].color})"></span><span><span class="name">${esc(p.name)}</span><span class="meta">${esc(meta)}</span></span><span class="walk">${p.cat === "dept" ? "" : w.min + " min"}</span></button>`;
+    li.querySelector("button").addEventListener("click", () => flyToPlace(p));
+    list.appendChild(li);
+  });
+  document.getElementById("count").textContent = items.length;
+}
+// Keep the selected pole in the open part of the map (lower-middle, so its line has room above it).
+function centerOn(p, zoom) {
+  const opts = { center: lngLat(p.ll), offset: [0, 60], duration: dur(900) };
+  if (zoom) opts.zoom = Math.max(map.getZoom(), zoom);
+  map.easeTo(opts);
+}
+function flyToPlace(p, zoom = 16.5) { openPlace(p); centerOn(p, zoom); }
+
+// ---------- route distance & time (OpenStreetMap routing via routing.openstreetmap.de) ----------
+const rfrom = document.getElementById("rfrom"), rto = document.getElementById("rto"), rresult = document.getElementById("rresult");
+let mode = "foot", routeGeo = null, routeReq = 0;
+const PROFILE = { foot: ["routed-foot", "foot"], bike: ["routed-bike", "bike"], car: ["routed-car", "driving"] };
+const MODE_WORD = { foot: "walk", bike: "bike ride", car: "drive" };
+const byName = PLACES.map((p, i) => ({ p, i })).sort((a, b) => a.p.name.localeCompare(b.p.name));
+[rfrom, rto].forEach(sel => {
+  sel.innerHTML = `<option value="">Choose a place…</option>` + byName.map(({ p, i }) => `<option value="${i}">${esc(p.name)}</option>`).join("");
+  sel.addEventListener("change", runRoute);
+});
+rfrom.value = "0";
+
+function setRouteEnd(which, p) {
+  (which === "from" ? rfrom : rto).value = String(PLACES.indexOf(p));
+  document.getElementById("route").scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "nearest" });
+  runRoute();
+}
+document.querySelectorAll(".modes button").forEach(b => b.addEventListener("click", () => {
+  mode = b.dataset.mode;
+  document.querySelectorAll(".modes button").forEach(x => x.setAttribute("aria-pressed", x === b));
+  runRoute();
+}));
+document.getElementById("rswap").onclick = () => { const f = rfrom.value; rfrom.value = rto.value; rto.value = f; runRoute(); };
+document.getElementById("rclear").onclick = () => { rto.value = ""; clearRoute(); rresult.className = ""; rresult.style.cssText = "color:var(--muted);font-size:12.5px"; rresult.textContent = "Pick two places, or use “Route from here” on any place."; };
+
+function clearRoute() {
+  routeGeo = null;
+  if (map.getSource("route")) map.getSource("route").setData({ type: "FeatureCollection", features: [] });
+  document.querySelectorAll(".pole.route-end").forEach(el => el.classList.remove("route-end"));
+}
+function fmtTime(sec) {
+  const m = Math.max(1, Math.round(sec / 60));
+  return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`;
+}
+async function runRoute() {
+  const a = PLACES[rfrom.value], b = PLACES[rto.value];
+  if (!a || !b) { clearRoute(); return; }
+  if (a === b) { clearRoute(); rresult.className = "err"; rresult.style.cssText = ""; rresult.textContent = "From and To are the same place. Choose a different destination."; return; }
+  const req = ++routeReq;
+  rresult.className = ""; rresult.style.cssText = "color:var(--muted);font-size:12.5px"; rresult.textContent = "Finding the route…";
+  const [srv, prof] = PROFILE[mode];
+  const url = `https://routing.openstreetmap.de/${srv}/route/v1/${prof}/${a.ll[1]},${a.ll[0]};${b.ll[1]},${b.ll[0]}?overview=full&geometries=geojson`;
+  try {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(res.status);
+    const data = await res.json();
+    if (req !== routeReq) return;  // a newer request replaced this one
+    const r = data.routes && data.routes[0];
+    if (!r) throw new Error("no route");
+    routeGeo = { type: "Feature", geometry: r.geometry };
+    drawRoute();
+    document.querySelectorAll(".pole.route-end").forEach(el => el.classList.remove("route-end"));
+    a.el.classList.add("route-end"); b.el.classList.add("route-end");
+    const km = r.distance / 1000, mi = km * 0.621371;
+    rresult.style.cssText = "";
+    rresult.innerHTML = `<div><span class="big">${fmtTime(r.duration)}</span> <span>${MODE_WORD[mode]}</span></div>
+      <div>${km < 1 ? Math.round(r.distance) + " m" : km.toFixed(2) + " km"} · ${mi.toFixed(2)} mi along streets and paths</div>
+      <div class="small">${esc(a.name)} → ${esc(b.name)}. Times are estimates from OpenStreetMap routing.</div>`;
+    const coords = r.geometry.coordinates, bounds = new maplibregl.LngLatBounds(coords[0], coords[0]);
+    coords.forEach(c => bounds.extend(c));
+    map.fitBounds(bounds, { padding: { top: 140, bottom: 50, left: 60, right: 60 }, maxZoom: 17, pitch: map.getPitch(), bearing: map.getBearing(), duration: dur(900) });
+  } catch (e) {
+    if (req !== routeReq) return;
+    clearRoute();
+    rresult.className = "err"; rresult.style.cssText = "";
+    rresult.textContent = "Couldn't get a route. Check your internet connection and try again; the free routing service is sometimes busy.";
+  }
+}
+function drawRoute() {
+  if (!map.getSource("route")) return;
+  map.getSource("route").setData(routeGeo || { type: "FeatureCollection", features: [] });
+}
+document.getElementById("q").addEventListener("input", renderList);
+document.getElementById("sort").addEventListener("change", renderList);
+document.getElementById("home").addEventListener("click", () => flyToPlace(PLACES[0], 17));
+renderList();
+</script>
+</body>
+</html>
